@@ -1,0 +1,1202 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Our Space — Private P2P Room</title>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            rose: {
+              450: '#f45175',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <!-- PeerJS for WebRTC Signaling & P2P Data/Media Channels -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <style>
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.35);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.55);
+    }
+
+    /* Ambient Glassmorphism Background */
+    .ambient-bg {
+      background:
+        radial-gradient(at 0% 0%, rgba(99, 102, 241, 0.14) 0px, transparent 50%),
+        radial-gradient(at 100% 0%, rgba(244, 63, 94, 0.12) 0px, transparent 50%),
+        radial-gradient(at 50% 100%, rgba(139, 92, 246, 0.12) 0px, transparent 50%);
+    }
+    .dark .ambient-bg {
+      background:
+        radial-gradient(at 0% 0%, rgba(79, 70, 229, 0.18) 0px, transparent 50%),
+        radial-gradient(at 100% 0%, rgba(225, 29, 72, 0.15) 0px, transparent 50%),
+        radial-gradient(at 50% 100%, rgba(109, 40, 217, 0.14) 0px, transparent 50%),
+        #0b0f19;
+    }
+
+    .glass-panel {
+      background: rgba(255, 255, 255, 0.72);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.5);
+    }
+    .dark .glass-panel {
+      background: rgba(17, 24, 39, 0.68);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .glass-input {
+      background: rgba(255, 255, 255, 0.65);
+      border: 1px solid rgba(148, 163, 184, 0.35);
+    }
+    .dark .glass-input {
+      background: rgba(30, 41, 59, 0.65);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+    }
+
+    /* Subtle pulse for live status */
+    @keyframes soft-pulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.25); opacity: 0.7; }
+    }
+    .status-pulse {
+      animation: soft-pulse 2s infinite ease-in-out;
+    }
+
+    /* Smooth message entrance */
+    @keyframes msg-in {
+      from { opacity: 0; transform: translateY(8px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .msg-animate {
+      animation: msg-in 0.22s ease-out forwards;
+    }
+
+    /* Mirror local camera video */
+    .mirror-video {
+      transform: scaleX(-1);
+    }
+
+    /* Dropzone highlight */
+    .drag-over {
+      border: 2px dashed #6366f1 !important;
+      background: rgba(99, 102, 241, 0.08) !important;
+    }
+  </style>
+</head>
+<body class="h-full font-sans text-slate-800 dark:text-slate-100 ambient-bg bg-slate-50 transition-colors duration-300 overflow-hidden selection:bg-rose-500/20 selection:text-rose-600 dark:selection:text-rose-300">
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-xs w-full"></div>
+
+  <!-- =========================================================
+       VIEW 1: LOGIN / ENTRY GATE
+       ========================================================= -->
+  <div id="login-view" class="h-full w-full flex flex-col items-center justify-center p-4 sm:p-6 overflow-y-auto">
+    <!-- Top Right Utility Controls -->
+    <div class="fixed top-4 right-4 flex items-center gap-2 z-20">
+      <button onclick="openGithubModal()" class="glass-panel px-3 py-2 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-white/90 dark:hover:bg-slate-800/90 transition flex items-center gap-1.5 shadow-sm">
+        <svg class="w-4 h-4 text-indigo-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
+        <span class="hidden sm:inline">Deploy to GitHub</span>
+      </button>
+      <button onclick="toggleTheme()" aria-label="Toggle theme" class="glass-panel p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-white/90 dark:hover:bg-slate-800/90 transition shadow-sm">
+        <svg id="theme-icon-sun" class="w-4 h-4 hidden dark:block" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+        <svg id="theme-icon-moon" class="w-4 h-4 block dark:hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+      </button>
+    </div>
+
+    <div class="w-full max-w-md glass-panel rounded-3xl p-6 sm:p-8 shadow-2xl shadow-indigo-500/5 relative">
+      <!-- Brand Header -->
+      <div class="text-center mb-6">
+        <div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-tr from-indigo-500 via-purple-500 to-rose-500 text-white shadow-lg shadow-rose-500/25 mb-3">
+          <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/>
+          </svg>
+        </div>
+        <h1 class="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Our Space</h1>
+        <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">
+          Private, encrypted 2-person chat, video & direct photo sharing. Zero servers.
+        </p>
+      </div>
+
+      <!-- Entry Form -->
+      <form id="login-form" class="space-y-4">
+        <!-- Display Name -->
+        <div>
+          <label for="display-name" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Your Name</label>
+          <input id="display-name" type="text" required maxlength="24" placeholder="e.g. Alex"
+            class="w-full glass-input rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/60 transition" />
+        </div>
+
+        <!-- Shared Secret Passcode -->
+        <div>
+          <label for="secret-passcode" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Shared Secret Passcode</label>
+          <div class="relative">
+            <input id="secret-passcode" type="password" required minlength="4" placeholder="Enter your shared secret phrase"
+              class="w-full glass-input rounded-xl pl-4 pr-11 py-2.5 text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/60 transition" />
+            <button type="button" onclick="togglePasscodeVisibility()" aria-label="Toggle password visibility"
+              class="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition">
+              <svg id="eye-open" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+              <svg id="eye-closed" class="w-4 h-4 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"/></svg>
+            </button>
+          </div>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+            Used locally to hash your Room ID (SHA-256) & encrypt messages (AES-GCM).
+          </p>
+        </div>
+
+        <!-- Role Selector -->
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Your Role</label>
+          <div class="grid grid-cols-2 gap-2.5">
+            <label class="cursor-pointer">
+              <input type="radio" name="role" value="p1" checked class="peer sr-only" />
+              <div class="rounded-xl p-3 border border-slate-200 dark:border-slate-700 bg-white/50 dark:bg-slate-800/40 peer-checked:border-indigo-500 peer-checked:bg-indigo-500/10 dark:peer-checked:bg-indigo-500/20 peer-checked:ring-1 peer-checked:ring-indigo-500 transition text-center">
+                <div class="text-sm font-semibold text-slate-800 dark:text-slate-100">Partner 1</div>
+                <div class="text-[11px] text-slate-500 dark:text-slate-400">Host</div>
+              </div>
+            </label>
+            <label class="cursor-pointer">
+              <input type="radio" name="role" value="p2" class="peer sr-only" />
+              <div class="rounded-xl p-3 border border-slate-200 dark:border-slate-700 bg-white/50 dark:bg-slate-800/40 peer-checked:border-rose-500 peer-checked:bg-rose-500/10 dark:peer-checked:bg-rose-500/20 peer-checked:ring-1 peer-checked:ring-rose-500 transition text-center">
+                <div class="text-sm font-semibold text-slate-800 dark:text-slate-100">Partner 2</div>
+                <div class="text-[11px] text-slate-500 dark:text-slate-400">Guest</div>
+              </div>
+            </label>
+          </div>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
+            One person selects <strong class="text-indigo-500">Partner 1</strong> and the other selects <strong class="text-rose-500">Partner 2</strong> with the exact same passcode.
+          </p>
+        </div>
+
+        <!-- Remember Toggle -->
+        <div class="flex items-center justify-between pt-1">
+          <label class="flex items-center gap-2 cursor-pointer select-none">
+            <input id="remember-me" type="checkbox" class="w-4 h-4 rounded border-slate-300 text-indigo-500 focus:ring-indigo-500" />
+            <span class="text-xs text-slate-600 dark:text-slate-300">Remember name & role on this device</span>
+          </label>
+        </div>
+
+        <!-- Enter Button -->
+        <button id="join-btn" type="submit"
+          class="w-full py-3 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-500 to-rose-500 hover:from-indigo-600 hover:via-purple-600 hover:to-rose-600 text-white font-semibold text-sm shadow-lg shadow-indigo-500/25 active:scale-[0.99] transition flex items-center justify-center gap-2">
+          <span>Enter Our Space</span>
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
+        </button>
+      </form>
+
+      <!-- Privacy Footer -->
+      <div class="mt-5 pt-4 border-t border-slate-200/70 dark:border-slate-700/50 flex items-center justify-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+        <svg class="w-3.5 h-3.5 text-emerald-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+        <span>100% Peer-to-Peer • No messages or photos saved online</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       VIEW 2: MAIN APP (CHAT + VIDEO CALL)
+       ========================================================= -->
+  <div id="app-view" class="hidden h-full w-full flex flex-col">
+    <!-- Top Navigation Header -->
+    <header class="glass-panel border-b border-slate-200/60 dark:border-slate-800/80 px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 z-20 shrink-0">
+      <!-- Left: Brand & Connection Status -->
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-500 via-purple-500 to-rose-500 text-white flex items-center justify-center shrink-0 shadow-md shadow-rose-500/20">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h2 class="text-sm font-bold text-slate-900 dark:text-white truncate">Our Space</h2>
+            <span id="role-badge" class="hidden sm:inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-300"></span>
+          </div>
+          <div class="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+            <span id="status-dot" class="w-2 h-2 rounded-full bg-amber-400 status-pulse shrink-0"></span>
+            <span id="status-text" class="truncate">Connecting...</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Action Buttons -->
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <button id="btn-start-call" onclick="startVideoCall()" title="Start Video Call"
+          class="px-3 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-600 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+          <span class="hidden md:inline">Video Call</span>
+        </button>
+
+        <button onclick="manualReconnect()" title="Reconnect to Partner"
+          class="p-2 rounded-xl glass-panel hover:bg-white/90 dark:hover:bg-slate-800/90 text-slate-600 dark:text-slate-300 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+        </button>
+
+        <button onclick="openGithubModal()" title="Deploy to GitHub Guide"
+          class="p-2 rounded-xl glass-panel hover:bg-white/90 dark:hover:bg-slate-800/90 text-slate-600 dark:text-slate-300 transition hidden sm:flex">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        </button>
+
+        <button onclick="toggleTheme()" title="Toggle Theme"
+          class="p-2 rounded-xl glass-panel hover:bg-white/90 dark:hover:bg-slate-800/90 text-slate-600 dark:text-slate-300 transition">
+          <svg class="w-4 h-4 hidden dark:block" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+          <svg class="w-4 h-4 block dark:hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+        </button>
+
+        <button onclick="leaveRoom()" title="Leave Room"
+          class="p-2 rounded-xl glass-panel hover:bg-rose-50 dark:hover:bg-rose-950/50 text-rose-500 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Split Workspace -->
+    <main class="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden relative">
+
+      <!-- VIDEO CALL PANEL (Hidden until call starts) -->
+      <section id="video-panel" class="hidden relative bg-slate-950 lg:flex-[1.2] h-[48%] lg:h-full flex items-center justify-center overflow-hidden border-b lg:border-b-0 lg:border-r border-slate-800 shrink-0">
+        <!-- Remote Video Feed -->
+        <video id="remote-video" autoplay playsinline class="w-full h-full object-cover"></video>
+
+        <!-- Placeholder while connecting video -->
+        <div id="remote-video-placeholder" class="absolute inset-0 flex flex-col items-center justify-center bg-slate-900/90 text-slate-300 z-10">
+          <div class="w-16 h-16 rounded-full bg-indigo-500/20 flex items-center justify-center mb-3 animate-pulse">
+            <svg class="w-8 h-8 text-indigo-400" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"/></svg>
+          </div>
+          <p id="video-status-label" class="text-sm font-medium">Calling partner...</p>
+        </div>
+
+        <!-- Local Video PiP Preview -->
+        <div id="local-video-wrap" class="absolute top-3 right-3 w-28 sm:w-36 aspect-[3/4] sm:aspect-video rounded-2xl overflow-hidden shadow-2xl border-2 border-white/25 bg-slate-900 z-20 transition-all">
+          <video id="local-video" autoplay muted playsinline class="w-full h-full object-cover mirror-video"></video>
+        </div>
+
+        <!-- Floating Call Controls Bar -->
+        <div class="absolute bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-slate-900/75 backdrop-blur-md border border-white/10 shadow-2xl">
+          <button id="btn-mic" onclick="toggleMic()" title="Mute / Unmute Mic"
+            class="w-11 h-11 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition">
+            <svg id="mic-on-icon" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"/></svg>
+            <svg id="mic-off-icon" class="w-5 h-5 hidden text-rose-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/><path stroke-linecap="round" stroke-linejoin="round" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"/></svg>
+          </button>
+
+          <button id="btn-cam" onclick="toggleCam()" title="Turn Camera On / Off"
+            class="w-11 h-11 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition">
+            <svg id="cam-on-icon" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+            <svg id="cam-off-icon" class="w-5 h-5 hidden text-rose-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"/></svg>
+          </button>
+
+          <button id="btn-switch-cam" onclick="switchCamera()" title="Switch Camera"
+            class="w-11 h-11 rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+          </button>
+
+          <button onclick="endCall()" title="End Call"
+            class="px-5 h-11 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-semibold text-sm flex items-center gap-1.5 shadow-lg shadow-rose-500/30 transition">
+            <svg class="w-5 h-5 rotate-[135deg]" fill="currentColor" viewBox="0 0 24 24"><path d="M6.62 10.79a15.053 15.053 0 006.59 6.59l2.2-2.2a1 1 0 011.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 011 1V20a1 1 0 01-1 1A17 17 0 013 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.25.2 2.45.57 3.57a1 1 0 01-.25 1.02l-2.2 2.2z"/></svg>
+            <span class="hidden sm:inline">End</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- CHAT & IMAGE SHARING PANEL -->
+      <section id="chat-panel" class="flex-1 flex flex-col min-h-0 relative max-w-full">
+        <!-- Privacy Banner -->
+        <div class="px-4 py-1.5 bg-indigo-500/10 dark:bg-indigo-500/10 border-b border-indigo-500/15 flex items-center justify-between gap-2 text-[11px] text-indigo-700 dark:text-indigo-300 shrink-0">
+          <div class="flex items-center gap-1.5 truncate">
+            <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+            <span class="truncate">Direct P2P (AES-GCM) • Not stored on any server • Save photos to keep.</span>
+          </div>
+          <button onclick="clearChat()" class="text-rose-500 hover:text-rose-600 font-medium shrink-0 ml-2">Clear</button>
+        </div>
+
+        <!-- Messages Scroll Container -->
+        <div id="messages-container" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3 scroll-smooth">
+          <!-- Welcome Empty State -->
+          <div id="empty-state" class="h-full flex flex-col items-center justify-center text-center max-w-sm mx-auto py-10">
+            <div class="w-16 h-16 rounded-3xl bg-gradient-to-tr from-indigo-500/15 to-rose-500/15 flex items-center justify-center mb-4">
+              <svg class="w-8 h-8 text-indigo-500" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z"/></svg>
+            </div>
+            <h3 class="text-base font-semibold text-slate-800 dark:text-slate-100">Welcome to your private room</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
+              Once your partner joins with the same secret passcode and the opposite role, you can chat, video call, and drop images directly to each other.
+            </p>
+          </div>
+        </div>
+
+        <!-- Typing Indicator -->
+        <div id="typing-indicator" class="hidden px-5 py-1 text-xs text-slate-500 dark:text-slate-400 flex items-center gap-2 shrink-0">
+          <span class="flex gap-0.5">
+            <span class="w-1.5 h-1.5 bg-indigo-400 rounded-full animate-bounce" style="animation-delay:0ms"></span>
+            <span class="w-1.5 h-1.5 bg-indigo-400 rounded-full animate-bounce" style="animation-delay:120ms"></span>
+            <span class="w-1.5 h-1.5 bg-indigo-400 rounded-full animate-bounce" style="animation-delay:240ms"></span>
+          </span>
+          <span id="typing-text">Partner is typing...</span>
+        </div>
+
+        <!-- File Transfer Progress Bar -->
+        <div id="transfer-progress-wrap" class="hidden px-5 py-2 bg-white/60 dark:bg-slate-900/60 border-t border-slate-200/50 dark:border-slate-800 shrink-0">
+          <div class="flex items-center justify-between text-[11px] font-medium mb-1">
+            <span id="transfer-label" class="text-indigo-600 dark:text-indigo-400">Sending image...</span>
+            <span id="transfer-percent" class="text-slate-500">0%</span>
+          </div>
+          <div class="w-full h-1.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+            <div id="transfer-bar" class="h-full bg-gradient-to-r from-indigo-500 to-rose-500 transition-all duration-150" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <!-- Composer Area -->
+        <div class="glass-panel border-t border-slate-200/60 dark:border-slate-800/80 p-3 sm:p-4 shrink-0">
+          <!-- Emoji Quick Bar -->
+          <div class="flex items-center gap-1 mb-2 overflow-x-auto pb-0.5 no-scrollbar">
+            <button type="button" onclick="insertEmoji('❤️')" class="px-2 py-1 text-base hover:bg-slate-200/60 dark:hover:bg-slate-700/60 rounded-lg transition">❤️</button>
+            <button type="button" onclick="insertEmoji('😊')" class="px-2 py-1 text-base hover:bg-slate-200/60 dark:hover:bg-slate-700/60 rounded-lg transition">😊</button>
+            <button type="button" onclick="insertEmoji('🥰')" class="px-2 py-1 text-base hover:bg-slate-200/60 dark:hover:bg-slate-700/60 rounded-lg transition">🥰</button>
+            <button type="button" onclick="insertEmoji('😘')" class="px-2 py-1 text-base hover:bg-slate-200/60 dark:hover:bg-slate-700/60 rounded-lg transition">😘</button>
+            <button type="button" onclick="insertEmoji('😂')" class="px-2 py-1 text-base hover:bg-slate-200/60 dark:hover:bg-slate-700/60 rounded-lg transition">😂</button>
+            <button type="button" onclick="insertEmoji('✨')" class="px-2 py-1 text-base hover:bg-slate-200/60 dark:hover:bg-slate-700/60 rounded-lg transition">✨</button>
+            <button type="button" onclick="insertEmoji('🥺')" class="px-2 py-1 text-base hover:bg-slate-200/60 dark:hover:bg-slate-700/60 rounded-lg transition">🥺</button>
+            <button type="button" onclick="insertEmoji('👍')" class="px-2 py-1 text-base hover:bg-slate-200/60 dark:hover:bg-slate-700/60 rounded-lg transition">👍</button>
+            <span class="ml-auto text-[10px] text-slate-400 hidden sm:inline">Drag & drop images here</span>
+          </div>
+
+          <form id="chat-form" class="flex items-end gap-2">
+            <!-- Image File Input -->
+            <input id="image-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp" class="hidden" />
+            <button type="button" onclick="document.getElementById('image-input').click()" title="Send Image (Direct P2P)"
+              class="p-2.5 rounded-xl glass-input hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+            </button>
+
+            <!-- Text Input -->
+            <textarea id="message-input" rows="1" placeholder="Type a private message..."
+              class="flex-1 glass-input rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/60 resize-none max-h-28 transition"></textarea>
+
+            <!-- Send Button -->
+            <button type="submit" title="Send Message"
+              class="p-2.5 rounded-xl bg-gradient-to-r from-indigo-500 to-rose-500 hover:from-indigo-600 hover:to-rose-600 text-white shadow-md shadow-indigo-500/20 active:scale-95 transition shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg>
+            </button>
+          </form>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- =========================================================
+       MODAL: INCOMING CALL
+       ========================================================= -->
+  <div id="incoming-call-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
+    <div class="glass-panel rounded-3xl p-6 max-w-xs w-full text-center shadow-2xl border border-white/20">
+      <div class="w-20 h-20 mx-auto rounded-full bg-gradient-to-tr from-indigo-500 to-rose-500 flex items-center justify-center text-white mb-4 animate-bounce shadow-lg shadow-rose-500/30">
+        <svg class="w-9 h-9" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+      </div>
+      <h3 id="caller-name" class="text-lg font-bold text-slate-900 dark:text-white">Partner</h3>
+      <p class="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-6">Incoming encrypted video call...</p>
+      <div class="flex items-center justify-center gap-3">
+        <button onclick="declineCall()" class="flex-1 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-semibold text-sm transition">Decline</button>
+        <button onclick="acceptCall()" class="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-semibold text-sm transition">Accept</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       MODAL: GITHUB PAGES DEPLOYMENT GUIDE
+       ========================================================= -->
+  <div id="github-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
+    <div class="glass-panel rounded-3xl p-6 max-w-md w-full shadow-2xl border border-white/20 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+          <svg class="w-5 h-5 text-indigo-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
+          Deploy to GitHub Pages
+        </h3>
+        <button onclick="closeGithubModal()" class="p-1.5 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-700/60 text-slate-500">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <ol class="space-y-3 text-sm text-slate-600 dark:text-slate-300 list-decimal list-inside leading-relaxed">
+        <li>Create a free account on <strong>GitHub.com</strong> and click <strong>New Repository</strong> (e.g., <code class="px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-xs">our-space</code>).</li>
+        <li>Save this entire webpage as <code class="px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-xs">index.html</code> and upload it to your repository.</li>
+        <li>Go to <strong>Settings → Pages</strong> in your repository.</li>
+        <li>Under <strong>Branch</strong>, select <code class="px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-xs">main</code> and folder <code class="px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-xs">/ (root)</code>, then click <strong>Save</strong>.</li>
+        <li>After ~1 minute, your private app will be live at <code class="px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-xs">https://USERNAME.github.io/our-space/</code>!</li>
+      </ol>
+      <div class="mt-4 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-700 dark:text-emerald-300">
+        <strong>Privacy Note:</strong> GitHub only hosts this empty static HTML file. None of your passcodes, messages, video calls, or photos ever touch GitHub servers.
+      </div>
+      <button onclick="closeGithubModal()" class="mt-5 w-full py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-600 text-white font-semibold text-sm transition">Got it!</button>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       APPLICATION LOGIC
+       ========================================================= -->
+  <script>
+    /* ---------- State ---------- */
+    let myName = '';
+    let partnerName = 'Partner';
+    let myRole = 'p1'; // 'p1' (Host) or 'p2' (Guest)
+    let passcode = '';
+    let myPeerId = '';
+    let partnerPeerId = '';
+    let cryptoKey = null;
+
+    let peer = null;
+    let dataConn = null;
+    let currentCall = null;
+    let incomingCallObj = null;
+    let localStream = null;
+    let currentFacingMode = 'user';
+    let isMicMuted = false;
+    let isCamOff = false;
+
+    let typingTimeout = null;
+    let ringtoneInterval = null;
+    const incomingFiles = {}; // Reassembly buffer for chunked images
+
+    /* ---------- Theme & Initialization ---------- */
+    function initTheme() {
+      const savedTheme = localStorage.getItem('ourspace_theme');
+      if (savedTheme === 'dark' || (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+        document.documentElement.classList.add('dark');
+      }
+      // Restore remembered name/role
+      const savedName = localStorage.getItem('ourspace_name');
+      const savedRole = localStorage.getItem('ourspace_role');
+      if (savedName) {
+        document.getElementById('display-name').value = savedName;
+        document.getElementById('remember-me').checked = true;
+      }
+      if (savedRole) {
+        const radio = document.querySelector(`input[name="role"][value="${savedRole}"]`);
+        if (radio) radio.checked = true;
+      }
+    }
+
+    function toggleTheme() {
+      const isDark = document.documentElement.classList.toggle('dark');
+      localStorage.setItem('ourspace_theme', isDark ? 'dark' : 'light');
+    }
+
+    function togglePasscodeVisibility() {
+      const input = document.getElementById('secret-passcode');
+      const isPwd = input.type === 'password';
+      input.type = isPwd ? 'text' : 'password';
+      document.getElementById('eye-open').classList.toggle('hidden', isPwd);
+      document.getElementById('eye-closed').classList.toggle('hidden', !isPwd);
+    }
+
+    function openGithubModal() { document.getElementById('github-modal').classList.remove('hidden'); }
+    function closeGithubModal() { document.getElementById('github-modal').classList.add('hidden'); }
+
+    /* ---------- Toast Helper ---------- */
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const colors = {
+        info: 'bg-slate-900/90 text-white border-white/10',
+        success: 'bg-emerald-600/95 text-white border-emerald-400/20',
+        error: 'bg-rose-600/95 text-white border-rose-400/20'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto px-4 py-2.5 rounded-xl text-xs font-medium shadow-xl border backdrop-blur-md transition-all duration-300 ${colors[type] || colors.info}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(-6px)';
+        setTimeout(() => el.remove(), 300);
+      }, 3200);
+    }
+
+    /* ---------- Web Crypto API (SHA-256 Room IDs & AES-GCM Encryption) ---------- */
+    async function sha256Hex(text) {
+      const data = new TextEncoder().encode(text);
+      const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+      const hashArray = Array.from(new Uint8Array(hashBuffer));
+      return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    async function deriveAesKey(pass) {
+      const enc = new TextEncoder();
+      const baseKey = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
+      return crypto.subtle.deriveKey(
+        { name: 'PBKDF2', salt: enc.encode('ourspace-e2ee-salt-v1'), iterations: 100000, hash: 'SHA-256' },
+        baseKey,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['encrypt', 'decrypt']
+      );
+    }
+
+    async function encryptPayload(obj) {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const encoded = new TextEncoder().encode(JSON.stringify(obj));
+      const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, cryptoKey, encoded);
+      return {
+        iv: btoa(String.fromCharCode(...iv)),
+        data: btoa(String.fromCharCode(...new Uint8Array(ciphertext)))
+      };
+    }
+
+    async function decryptPayload(encObj) {
+      const iv = Uint8Array.from(atob(encObj.iv), c => c.charCodeAt(0));
+      const data = Uint8Array.from(atob(encObj.data), c => c.charCodeAt(0));
+      const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, cryptoKey, data);
+      return JSON.parse(new TextDecoder().decode(decrypted));
+    }
+
+    /* ---------- Status Indicator ---------- */
+    function setStatus(state, text) {
+      const dot = document.getElementById('status-dot');
+      const label = document.getElementById('status-text');
+      const callBtn = document.getElementById('btn-start-call');
+      label.textContent = text;
+      dot.classList.remove('bg-amber-400', 'bg-emerald-500', 'bg-rose-500', 'status-pulse');
+      if (state === 'connected') {
+        dot.classList.add('bg-emerald-500');
+        callBtn.disabled = false;
+      } else if (state === 'error') {
+        dot.classList.add('bg-rose-500');
+        callBtn.disabled = true;
+      } else {
+        dot.classList.add('bg-amber-400', 'status-pulse');
+        callBtn.disabled = true;
+      }
+    }
+
+    /* ---------- Login & PeerJS Setup ---------- */
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      myName = document.getElementById('display-name').value.trim();
+      passcode = document.getElementById('secret-passcode').value;
+      myRole = document.querySelector('input[name="role"]:checked').value;
+
+      if (!myName || passcode.length < 4) {
+        showToast('Please enter your name and a passcode (4+ chars).', 'error');
+        return;
+      }
+
+      if (document.getElementById('remember-me').checked) {
+        localStorage.setItem('ourspace_name', myName);
+        localStorage.setItem('ourspace_role', myRole);
+      } else {
+        localStorage.removeItem('ourspace_name');
+        localStorage.removeItem('ourspace_role');
+      }
+
+      const joinBtn = document.getElementById('join-btn');
+      joinBtn.disabled = true;
+      joinBtn.innerHTML = '<span>Securing room...</span>';
+
+      try {
+        cryptoKey = await deriveAesKey(passcode);
+        const p1Hash = await sha256Hex(passcode + '_p1');
+        const p2Hash = await sha256Hex(passcode + '_p2');
+
+        // Prefix keeps IDs unique on public PeerJS broker
+        myPeerId = 'ourspace-' + (myRole === 'p1' ? p1Hash : p2Hash).slice(0, 28);
+        partnerPeerId = 'ourspace-' + (myRole === 'p1' ? p2Hash : p1Hash).slice(0, 28);
+
+        document.getElementById('role-badge').textContent = myRole === 'p1' ? 'Partner 1 (Host)' : 'Partner 2 (Guest)';
+        document.getElementById('login-view').classList.add('hidden');
+        document.getElementById('app-view').classList.remove('hidden');
+
+        initPeer();
+      } catch (err) {
+        console.error(err);
+        showToast('Could not initialize encryption.', 'error');
+      } finally {
+        joinBtn.disabled = false;
+        joinBtn.innerHTML = '<span>Enter Our Space</span><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>';
+      }
+    });
+
+    function initPeer() {
+      if (peer) {
+        try { peer.destroy(); } catch {}
+      }
+      setStatus('connecting', 'Connecting to signaling...');
+
+      peer = new Peer(myPeerId, {
+        debug: 1,
+        config: {
+          iceServers: [
+            { urls: 'stun:stun.l.google.com:19302' },
+            { urls: 'stun:stun1.l.google.com:19302' }
+          ]
+        }
+      });
+
+      peer.on('open', () => {
+        if (myRole === 'p1') {
+          setStatus('waiting', 'Waiting for Partner 2...');
+          showToast('Room ready! Waiting for your partner.', 'info');
+        } else {
+          setStatus('connecting', 'Looking for Partner 1...');
+          connectToPartner();
+        }
+      });
+
+      peer.on('connection', (conn) => {
+        setupDataConnection(conn);
+      });
+
+      peer.on('call', (call) => {
+        incomingCallObj = call;
+        document.getElementById('caller-name').textContent = partnerName;
+        document.getElementById('incoming-call-modal').classList.remove('hidden');
+        startRingtone();
+      });
+
+      peer.on('error', (err) => {
+        console.warn('PeerJS error:', err);
+        if (err.type === 'unavailable-id') {
+          setStatus('error', 'Role already in use');
+          showToast('Someone else is already using this Role with this passcode.', 'error');
+        } else if (err.type === 'peer-unavailable') {
+          setStatus('waiting', 'Partner is offline (click Reconnect)');
+        } else {
+          setStatus('error', 'Connection error');
+        }
+      });
+    }
+
+    function connectToPartner() {
+      if (!peer || peer.disconnected) return;
+      const conn = peer.connect(partnerPeerId, { reliable: true });
+      setupDataConnection(conn);
+    }
+
+    function manualReconnect() {
+      showToast('Reconnecting...', 'info');
+      if (dataConn) {
+        try { dataConn.close(); } catch {}
+      }
+      if (!peer || peer.destroyed || peer.disconnected) {
+        initPeer();
+      } else {
+        connectToPartner();
+      }
+    }
+
+    function setupDataConnection(conn) {
+      if (dataConn && dataConn !== conn) {
+        try { dataConn.close(); } catch {}
+      }
+      dataConn = conn;
+
+      conn.on('open', async () => {
+        setStatus('connected', 'Connected (encrypted P2P)');
+        showToast('Partner connected!', 'success');
+        await sendEncrypted({ type: 'hello', name: myName });
+      });
+
+      conn.on('data', async (payload) => {
+        try {
+          const msg = await decryptPayload(payload);
+          handleIncomingMessage(msg);
+        } catch (err) {
+          console.error('Decryption failed:', err);
+          showToast('Decryption error — check passcodes match.', 'error');
+        }
+      });
+
+      conn.on('close', () => {
+        setStatus('waiting', 'Partner disconnected');
+        showToast('Partner left the room.', 'info');
+        endCall();
+      });
+    }
+
+    async function sendEncrypted(obj) {
+      if (!dataConn || !dataConn.open) {
+        showToast('Wait for your partner to connect first.', 'error');
+        return false;
+      }
+      const enc = await encryptPayload(obj);
+      dataConn.send(enc);
+      return true;
+    }
+
+    /* ---------- Handle Incoming Messages ---------- */
+    function handleIncomingMessage(msg) {
+      if (msg.type === 'hello') {
+        partnerName = msg.name || 'Partner';
+        setStatus('connected', `Connected with ${partnerName} (E2EE)`);
+      } else if (msg.type === 'chat') {
+        hideTypingIndicator();
+        appendChatMessage(msg.text, 'partner', msg.id, msg.time, msg.sender);
+        sendEncrypted({ type: 'ack', id: msg.id });
+      } else if (msg.type === 'ack') {
+        const tick = document.getElementById(`ack-${msg.id}`);
+        if (tick) {
+          tick.textContent = '✓✓';
+          tick.classList.add('text-indigo-200');
+        }
+      } else if (msg.type === 'typing') {
+        showTypingIndicator();
+      } else if (msg.type === 'file-start') {
+        incomingFiles[msg.id] = {
+          name: msg.name,
+          mime: msg.mime,
+          total: msg.totalChunks,
+          received: 0,
+          chunks: new Array(msg.totalChunks),
+          sender: msg.sender,
+          time: msg.time
+        };
+        updateProgress(true, `Receiving ${msg.name}...`, 0);
+      } else if (msg.type === 'file-chunk') {
+        const file = incomingFiles[msg.id];
+        if (!file) return;
+        file.chunks[msg.index] = msg.data;
+        file.received++;
+        const pct = Math.round((file.received / file.total) * 100);
+        updateProgress(true, `Receiving ${file.name}...`, pct);
+        if (file.received === file.total) {
+          const dataUrl = file.chunks.join('');
+          appendImageMessage(dataUrl, file.name, 'partner', file.time, file.sender);
+          delete incomingFiles[msg.id];
+          setTimeout(() => updateProgress(false), 600);
+        }
+      }
+    }
+
+    /* ---------- Chat UI Functions ---------- */
+    function getTimeString() {
+      return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function appendChatMessage(text, who, id, time, senderName) {
+      document.getElementById('empty-state')?.classList.add('hidden');
+      const container = document.getElementById('messages-container');
+      const isMe = who === 'me';
+
+      const wrap = document.createElement('div');
+      wrap.className = `flex flex-col ${isMe ? 'items-end' : 'items-start'} msg-animate`;
+
+      const bubble = document.createElement('div');
+      bubble.className = isMe
+        ? 'max-w-[82%] sm:max-w-[70%] rounded-2xl rounded-br-sm px-4 py-2.5 bg-gradient-to-br from-indigo-500 to-rose-500 text-white shadow-md shadow-indigo-500/15'
+        : 'max-w-[82%] sm:max-w-[70%] rounded-2xl rounded-bl-sm px-4 py-2.5 glass-panel text-slate-800 dark:text-slate-100 shadow-sm';
+
+      const content = document.createElement('p');
+      content.className = 'text-sm leading-relaxed whitespace-pre-wrap break-words';
+      content.textContent = text;
+      bubble.appendChild(content);
+
+      const meta = document.createElement('div');
+      meta.className = `flex items-center gap-1.5 mt-1 text-[10px] ${isMe ? 'text-white/75 justify-end' : 'text-slate-400'}`;
+      const timeSpan = document.createElement('span');
+      timeSpan.textContent = time;
+      meta.appendChild(timeSpan);
+      if (isMe) {
+        const ack = document.createElement('span');
+        ack.id = `ack-${id}`;
+        ack.textContent = '✓';
+        meta.appendChild(ack);
+      }
+      bubble.appendChild(meta);
+
+      wrap.appendChild(bubble);
+      container.appendChild(wrap);
+      container.scrollTop = container.scrollHeight;
+    }
+
+    function appendImageMessage(dataUrl, fileName, who, time, senderName) {
+      document.getElementById('empty-state')?.classList.add('hidden');
+      const container = document.getElementById('messages-container');
+      const isMe = who === 'me';
+
+      const wrap = document.createElement('div');
+      wrap.className = `flex flex-col ${isMe ? 'items-end' : 'items-start'} msg-animate`;
+
+      const card = document.createElement('div');
+      card.className = `max-w-[82%] sm:max-w-[60%] rounded-2xl overflow-hidden shadow-md border ${
+        isMe ? 'border-indigo-500/30 bg-indigo-500/10 dark:bg-indigo-950/40' : 'border-slate-200 dark:border-slate-700 glass-panel'
+      }`;
+
+      const img = document.createElement('img');
+      img.src = dataUrl;
+      img.alt = fileName;
+      img.className = 'w-full max-h-72 object-cover bg-slate-900/10 cursor-pointer';
+      img.onclick = () => triggerDownload(dataUrl, fileName);
+      card.appendChild(img);
+
+      const footer = document.createElement('div');
+      footer.className = 'p-2.5 flex items-center justify-between gap-3';
+
+      const info = document.createElement('div');
+      info.className = 'min-w-0';
+      const nameEl = document.createElement('div');
+      nameEl.className = 'text-xs font-medium text-slate-800 dark:text-slate-100 truncate';
+      nameEl.textContent = fileName;
+      const subEl = document.createElement('div');
+      subEl.className = 'text-[10px] text-slate-500 dark:text-slate-400';
+      subEl.textContent = `${time} • P2P only`;
+      info.append(nameEl, subEl);
+
+      const dlBtn = document.createElement('button');
+      dlBtn.type = 'button';
+      dlBtn.onclick = () => triggerDownload(dataUrl, fileName);
+      dlBtn.className = 'px-3 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-600 text-white text-xs font-semibold flex items-center gap-1 shrink-0 transition shadow-sm';
+      dlBtn.innerHTML = `<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg><span>Save to Device</span>`;
+
+      footer.append(info, dlBtn);
+      card.appendChild(footer);
+      wrap.appendChild(card);
+      container.appendChild(wrap);
+      container.scrollTop = container.scrollHeight;
+    }
+
+    function triggerDownload(dataUrl, fileName) {
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = fileName || 'ourspace-photo.png';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      showToast('Saved to your device!', 'success');
+    }
+
+    function clearChat() {
+      const container = document.getElementById('messages-container');
+      container.innerHTML = `
+        <div id="empty-state" class="h-full flex flex-col items-center justify-center text-center max-w-sm mx-auto py-10">
+          <div class="w-14 h-14 rounded-2xl bg-indigo-500/15 flex items-center justify-center mb-3">
+            <svg class="w-7 h-7 text-indigo-500" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+          </div>
+          <h3 class="text-sm font-semibold text-slate-800 dark:text-slate-100">Chat cleared locally</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Nothing is stored on any server.</p>
+        </div>`;
+    }
+
+    /* ---------- Sending Messages & Typing Indicator ---------- */
+    const msgInput = document.getElementById('message-input');
+    msgInput.addEventListener('input', () => {
+      msgInput.style.height = 'auto';
+      msgInput.style.height = Math.min(msgInput.scrollHeight, 112) + 'px';
+      if (dataConn && dataConn.open) {
+        sendEncrypted({ type: 'typing' });
+      }
+    });
+
+    msgInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        document.getElementById('chat-form').dispatchEvent(new Event('submit'));
+      }
+    });
+
+    document.getElementById('chat-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const text = msgInput.value.trim();
+      if (!text) return;
+
+      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const time = getTimeString();
+      const ok = await sendEncrypted({ type: 'chat', id, text, time, sender: myName });
+      if (ok) {
+        appendChatMessage(text, 'me', id, time, myName);
+        msgInput.value = '';
+        msgInput.style.height = 'auto';
+      }
+    });
+
+    function insertEmoji(emoji) {
+      msgInput.value += emoji;
+      msgInput.focus();
+    }
+
+    function showTypingIndicator() {
+      const el = document.getElementById('typing-indicator');
+      document.getElementById('typing-text').textContent = `${partnerName} is typing...`;
+      el.classList.remove('hidden');
+      clearTimeout(typingTimeout);
+      typingTimeout = setTimeout(hideTypingIndicator, 2200);
+    }
+
+    function hideTypingIndicator() {
+      document.getElementById('typing-indicator').classList.add('hidden');
+    }
+
+    /* ---------- Direct P2P Image Sharing (Chunked) ---------- */
+    document.getElementById('image-input').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (file) sendImageFile(file);
+      e.target.value = '';
+    });
+
+    // Drag & Drop support on Chat Panel
+    const chatPanel = document.getElementById('chat-panel');
+    ['dragenter', 'dragover'].forEach(ev => {
+      chatPanel.addEventListener(ev, (e) => {
+        e.preventDefault();
+        chatPanel.classList.add('drag-over');
+      });
+    });
+    ['dragleave', 'drop'].forEach(ev => {
+      chatPanel.addEventListener(ev, (e) => {
+        e.preventDefault();
+        chatPanel.classList.remove('drag-over');
+      });
+    });
+    chatPanel.addEventListener('drop', (e) => {
+      const file = e.dataTransfer.files[0];
+      if (file && file.type.startsWith('image/')) {
+        sendImageFile(file);
+      } else {
+        showToast('Please drop an image file (PNG, JPG, GIF, WebP).', 'error');
+      }
+    });
+
+    function updateProgress(show, label = '', pct = 0) {
+      const wrap = document.getElementById('transfer-progress-wrap');
+      wrap.classList.toggle('hidden', !show);
+      if (show) {
+        document.getElementById('transfer-label').textContent = label;
+        document.getElementById('transfer-percent').textContent = `${pct}%`;
+        document.getElementById('transfer-bar').style.width = `${pct}%`;
+      }
+    }
+
+    function sendImageFile(file) {
+      if (!dataConn || !dataConn.open) {
+        showToast('Wait for your partner to connect before sending images.', 'error');
+        return;
+      }
+      if (file.size > 15 * 1024 * 1024) {
+        showToast('Please choose an image smaller than 15MB.', 'error');
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = async () => {
+        const dataUrl = reader.result;
+        const CHUNK_SIZE = 32 * 1024; // 32KB chunks for smooth WebRTC transfer
+        const totalChunks = Math.ceil(dataUrl.length / CHUNK_SIZE);
+        const id = 'img-' + Date.now().toString(36);
+        const time = getTimeString();
+
+        updateProgress(true, `Sending ${file.name}...`, 0);
+        await sendEncrypted({
+          type: 'file-start',
+          id,
+          name: file.name,
+          mime: file.type,
+          totalChunks,
+          time,
+          sender: myName
+        });
+
+        for (let i = 0; i < totalChunks; i++) {
+          const chunk = dataUrl.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
+          await sendEncrypted({ type: 'file-chunk', id, index: i, data: chunk });
+          const pct = Math.round(((i + 1) / totalChunks) * 100);
+          updateProgress(true, `Sending ${file.name}...`, pct);
+          // Slight yield to keep UI responsive
+          if (i % 5 === 0) await new Promise(r => setTimeout(r, 8));
+        }
+
+        appendImageMessage(dataUrl, file.name, 'me', time, myName);
+        setTimeout(() => updateProgress(false), 600);
+      };
+      reader.readAsDataURL(file);
+    }
+
+    /* ---------- WebRTC Video & Audio Calling ---------- */
+    async function getMediaStream(facing = 'user') {
+      return await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: facing },
+        audio: true
+      });
+    }
+
+    async function startVideoCall() {
+      if (!peer || !dataConn || !dataConn.open) {
+        showToast('Partner must be connected to start a call.', 'error');
+        return;
+      }
+      try {
+        localStream = await getMediaStream(currentFacingMode);
+        showVideoPanel(localStream, 'Calling partner...');
+        currentCall = peer.call(partnerPeerId, localStream);
+        bindCallEvents(currentCall);
+      } catch (err) {
+        console.error(err);
+        showToast('Camera/microphone permission denied.', 'error');
+      }
+    }
+
+    async function acceptCall() {
+      stopRingtone();
+      document.getElementById('incoming-call-modal').classList.add('hidden');
+      if (!incomingCallObj) return;
+      try {
+        localStream = await getMediaStream(currentFacingMode);
+        showVideoPanel(localStream, 'Connecting video...');
+        incomingCallObj.answer(localStream);
+        currentCall = incomingCallObj;
+        incomingCallObj = null;
+        bindCallEvents(currentCall);
+      } catch (err) {
+        console.error(err);
+        showToast('Could not access camera/mic.', 'error');
+      }
+    }
+
+    function declineCall() {
+      stopRingtone();
+      document.getElementById('incoming-call-modal').classList.add('hidden');
+      if (incomingCallObj) {
+        incomingCallObj.close();
+        incomingCallObj = null;
+      }
+    }
+
+    function bindCallEvents(call) {
+      call.on('stream', (remoteStream) => {
+        const remoteVideo = document.getElementById('remote-video');
+        remoteVideo.srcObject = remoteStream;
+        document.getElementById('remote-video-placeholder').classList.add('hidden');
+      });
+      call.on('close', () => endCall());
+      call.on('error', () => endCall());
+    }
+
+    function showVideoPanel(stream, statusText) {
+      document.getElementById('video-panel').classList.remove('hidden');
+      document.getElementById('remote-video-placeholder').classList.remove('hidden');
+      document.getElementById('video-status-label').textContent = statusText;
+      document.getElementById('local-video').srcObject = stream;
+      isMicMuted = false;
+      isCamOff = false;
+      updateCallControlIcons();
+    }
+
+    function endCall() {
+      stopRingtone();
+      if (currentCall) {
+        try { currentCall.close(); } catch {}
+        currentCall = null;
+      }
+      if (localStream) {
+        localStream.getTracks().forEach(t => t.stop());
+        localStream = null;
+      }
+      document.getElementById('video-panel').classList.add('hidden');
+      document.getElementById('remote-video').srcObject = null;
+      document.getElementById('local-video').srcObject = null;
+    }
+
+    function toggleMic() {
+      if (!localStream) return;
+      isMicMuted = !isMicMuted;
+      localStream.getAudioTracks().forEach(t => (t.enabled = !isMicMuted));
+      updateCallControlIcons();
+    }
+
+    function toggleCam() {
+      if (!localStream) return;
+      isCamOff = !isCamOff;
+      localStream.getVideoTracks().forEach(t => (t.enabled = !isCamOff));
+      updateCallControlIcons();
+    }
+
+    async function switchCamera() {
+      if (!localStream || !currentCall) return;
+      currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user';
+      try {
+        const newStream = await getMediaStream(currentFacingMode);
+        const newVideoTrack = newStream.getVideoTracks()[0];
+        const sender = currentCall.peerConnection.getSenders().find(s => s.track && s.track.kind === 'video');
+        if (sender) await sender.replaceTrack(newVideoTrack);
+
+        localStream.getVideoTracks().forEach(t => t.stop());
+        localStream.removeTrack(localStream.getVideoTracks()[0]);
+        localStream.addTrack(newVideoTrack);
+        document.getElementById('local-video').classList.toggle('mirror-video', currentFacingMode === 'user');
+        newStream.getAudioTracks().forEach(t => t.stop());
+      } catch (err) {
+        showToast('Could not switch camera.', 'error');
+      }
+    }
+
+    function updateCallControlIcons() {
+      document.getElementById('mic-on-icon').classList.toggle('hidden', isMicMuted);
+      document.getElementById('mic-off-icon').classList.toggle('hidden', !isMicMuted);
+      document.getElementById('cam-on-icon').classList.toggle('hidden', isCamOff);
+      document.getElementById('cam-off-icon').classList.toggle('hidden', !isCamOff);
+    }
+
+    /* ---------- Subtle Web Audio Ringtone Chime ---------- */
+    function playChime() {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(523.25, ctx.currentTime); // C5
+        osc.frequency.exponentialRampToValueAtTime(659.25, ctx.currentTime + 0.25); // E5
+        gain.gain.setValueAtTime(0.08, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.8);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.8);
+      } catch {}
+    }
+
+    function startRingtone() {
+      playChime();
+      ringtoneInterval = setInterval(playChime, 2200);
+    }
+
+    function stopRingtone() {
+      if (ringtoneInterval) {
+        clearInterval(ringtoneInterval);
+        ringtoneInterval = null;
+      }
+    }
+
+    /* ---------- Leave Room ---------- */
+    function leaveRoom() {
+      endCall();
+      if (dataConn) try { dataConn.close(); } catch {}
+      if (peer) try { peer.destroy(); } catch {}
+      dataConn = null;
+      peer = null;
+      document.getElementById('app-view').classList.add('hidden');
+      document.getElementById('login-view').classList.remove('hidden');
+    }
+
+    /* ---------- Boot ---------- */
+    initTheme();
+  </script>
+</body>
+</html>
